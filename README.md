@@ -24,7 +24,7 @@ It is also the household's planner for the less-everyday things:
   airport weather). Flight number search (adsbdb, or AeroDataBox by date with the optional
   `AERODATABOX_KEY` secret). Tracks from GPX, KML, CSV or readsb traces (kept in R2), with
   takeoff and landing times read from them. Statistics, a visited-countries map (lived,
-  visited, layover, wishlist; Natural Earth shapes in `public/assets/countries.v1.json`),
+  visited, layover, wishlist; Natural Earth shapes, simplified to a third of the size, in `public/assets/countries.v2.json`),
   custom fields, public share pages (`/share/flights/#token`, only the details switched on),
   a calendar feed with reminders, duplicate finder, and import from AirTrail, Flightradar24,
   App in the Air, JetLog, TripIt, Flighty, byAir, JetLovers, OpenFlights, LogMyTrip and Miles &

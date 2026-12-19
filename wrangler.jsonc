@@ -14,7 +14,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/", "/index.html", "/share/*"]
+    "run_worker_first": ["/api/*", "/", "/index.html", "/share/*", "/v/*", "/sw.js"]
   },
   // Secrets (ACCESS_TEAM, ACCESS_AUD, ALLOWED_EMAIL = the owner, optional SERVICE_TOKEN_ID for
   // Kennel) are set in the Cloudflare dashboard, never in this repo. Optional, for Trips:
@@ -54,5 +54,8 @@
   "ratelimits": [
     { "name": "API_LIMIT", "namespace_id": "5001", "simple": { "limit": 600, "period": 60 } }
   ],
+  // This deploy's id: pages load their files from /v/<id>/ so they can be cached for good
+  // (src/build.js).
+  "version_metadata": { "binding": "VERSION" },
   "observability": { "enabled": true }
 }

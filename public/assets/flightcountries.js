@@ -1,5 +1,5 @@
 // Flights › Countries: the countries you've lived in, visited, passed through or want to see,
-// on a world map (Natural Earth, public domain, in /assets/countries.v1.json) and in a list.
+// on a world map (Natural Earth, public domain, in /assets/countries.v2.json) and in a list.
 // Each signed-in person keeps their own list. "Fill from flights" adds the countries of the
 // airports you flew to without changing the ones already set.
 import { h, icon, api, toast, fail, dialog, confirm } from './ui.js';
@@ -11,7 +11,7 @@ import { makeMap } from './flightcommon.js';
 const STATUS = [['lived', 'Lived', '#7c3aed'], ['visited', 'Visited', '#16a34a'], ['layover', 'Layover', '#f59e0b'], ['wishlist', 'Wishlist', '#0ea5e9']];
 const colourOf = (s) => (STATUS.find((x) => x[0] === s) || [])[2];
 let shapes = null;
-const loadShapes = () => { if (!shapes) shapes = fetch('/assets/countries.v1.json').then((r) => { if (!r.ok) throw new Error('The country map didn\'t load'); return r.json(); }).catch((e) => { shapes = null; throw e; }); return shapes; };
+const loadShapes = () => { if (!shapes) shapes = fetch('/assets/countries.v2.json').then((r) => { if (!r.ok) throw new Error('The country map didn\'t load'); return r.json(); }).catch((e) => { shapes = null; throw e; }); return shapes; };
 
 export async function renderCountries(main) {
   const body = h('div');

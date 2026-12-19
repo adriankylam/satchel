@@ -25,6 +25,17 @@
 /shared/*
   ! Cache-Control
   Cache-Control: no-cache
+# Data files whose names carry a version (airports.v1.json, countries.v2.json): a new file
+# gets a new name, so they can be kept for a year.
+/assets/*.v1.json
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.v2.json
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/vendor/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
 /vendor/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable

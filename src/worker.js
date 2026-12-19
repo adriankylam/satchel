@@ -1,4 +1,5 @@
-// Satchel Worker: /api/* only (everything else is static files from public/).
+// Satchel Worker: /api/* and the pages' versioned files (src/build.js); everything else is
+// static files from public/.
 //   /api/public/*    share links (no sign-in; needs an Access Bypass)
 //   /api/app/v1/*    the iPhone app: a Collar device token, then the same routes as /api/v1
 //   /api/...         Mealie-compatible paths for Home Assistant: an API token (src/compat.js)
@@ -16,6 +17,7 @@ import { recordTime } from './lib/timespent.js';
 import { seedUnits } from './library.js';
 import { BASE_UNITS } from '../public/assets/ingredients.js';
 import { moved } from './origin.js';
+import { serveBuild } from './build.js';
 
 export { ChowHome, ChowSave, ChowShop, ChowClock } from './entry.js';
 
@@ -75,7 +77,7 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   const url = new URL(request.url);
   const away = moved(request, url);
   if (away) return away;
-  if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (!url.pathname.startsWith('/api/')) return (await serveBuild(request, env, url)) || env.ASSETS.fetch(request);
 
   if (url.pathname.startsWith('/api/public/')) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'method_not_allowed', 'Read only');
