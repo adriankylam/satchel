@@ -20,11 +20,11 @@ const STYLES = {
   satellite: { label: 'Satellite', satellite: true },
 };
 const HOME_AT = { lat: -37.7783, lng: 145.0167 }; // Fairfield, until Home is set.
-const CHIPS = [['Coffee', 'coffee', 'glass'], ['Food', 'restaurants', 'chef'], ['Petrol', 'petrol station', 'fuel'], ['EV charging', 'electric vehicle charging station', 'bolt'], ['Parking', 'parking', 'parking'], ['Toilets', 'public toilet', 'toilet'], ['ATMs', 'atm', 'cash'], ['Stations', 'train station', 'train'], ['Supermarket', 'supermarket', 'cart'], ['Pharmacy', 'pharmacy', 'plus']];
+const CHIPS = [['Coffee', 'coffee', 'glass'], ['Food', 'restaurants', 'chef'], ['Groceries', 'grocery store', 'cart'], ['Asian groceries', 'asian grocery store', 'bag'], ['Petrol', 'petrol station', 'fuel'], ['Parking', 'parking', 'parking'], ['Toilets', 'public toilet', 'toilet'], ['ATMs', 'atm', 'cash'], ['Stations', 'train station', 'train'], ['Pharmacy', 'pharmacy', 'plus']];
 // Labelled places: one place each, with quick directions.
 export const LABELS = [['_home', 'Home', 'pin'], ['_work', 'Work', 'briefcase'], ['_gym', 'Gym', 'dumbbell'], ['_school', 'School', 'school']];
 const labelOf = (list) => (LABELS.find((l) => l[0] === list) || [])[1] || '';
-const ALONG = [['Petrol', 'petrol station', 'fuel'], ['EV charging', 'electric vehicle charging station', 'bolt'], ['Coffee', 'coffee', 'glass'], ['Food', 'restaurants', 'chef'], ['Toilets', 'public toilet', 'toilet']];
+const ALONG = [['Petrol', 'petrol station', 'fuel'], ['Coffee', 'coffee', 'glass'], ['Food', 'restaurants', 'chef'], ['Groceries', 'grocery store', 'cart'], ['Asian groceries', 'asian grocery store', 'bag'], ['Toilets', 'public toilet', 'toilet']];
 const SHARE_TIMES = [[15, '15 minutes'], [60, '1 hour'], [180, '3 hours'], [480, '8 hours']];
 const RADIUS = 6371000;
 export function metres(a, b) {

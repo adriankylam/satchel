@@ -57,19 +57,21 @@ struct Chip: Hashable {
     let title: String
     let icon: String
     let query: String
+    static let coffee = Chip(title: "Coffee", icon: "cup.and.saucer", query: "coffee")
+    static let food = Chip(title: "Food", icon: "fork.knife", query: "restaurants")
+    static let groceries = Chip(title: "Groceries", icon: "cart", query: "grocery store")
+    static let asian = Chip(title: "Asian groceries", icon: "basket", query: "asian grocery store")
+    static let petrol = Chip(title: "Petrol", icon: "fuelpump", query: "petrol station")
+    static let toilets = Chip(title: "Toilets", icon: "toilet", query: "public toilet")
     static let all: [Chip] = [
-        Chip(title: "Coffee", icon: "cup.and.saucer", query: "coffee"),
-        Chip(title: "Food", icon: "fork.knife", query: "restaurants"),
-        Chip(title: "Petrol", icon: "fuelpump", query: "petrol station"),
-        Chip(title: "EV charging", icon: "bolt.car", query: "EV charging station"),
+        coffee, food, groceries, asian, petrol,
         Chip(title: "Parking", icon: "parkingsign", query: "parking"),
         Chip(title: "Stations", icon: "tram", query: "train station"),
-        Chip(title: "Supermarket", icon: "cart", query: "supermarket"),
         Chip(title: "Pharmacy", icon: "cross.case", query: "pharmacy"),
-        Chip(title: "Toilets", icon: "toilet", query: "public toilet"),
+        toilets,
         Chip(title: "ATMs", icon: "banknote", query: "ATM"),
     ]
-    static let along: [Chip] = [all[2], all[3], all[0], all[1], all[8]]
+    static let along: [Chip] = [petrol, coffee, food, groceries, asian, toilets]
 }
 
 /// Search filters (Google, through Satchel: Apple's search can't filter).

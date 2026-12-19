@@ -28,6 +28,7 @@ struct MapsView: View {
     @AppStorage("maps.look") private var look = "auto"
     @AppStorage("maps.flat") private var flat = false
     @State private var lastHereSaved = Date.distantPast
+    @State private var panelBig = false
 
     enum Sheet: Identifiable, Hashable {
         case place(Place), trip
@@ -68,21 +69,26 @@ struct MapsView: View {
                 }
                 .padding(.horizontal, 12).padding(.top, 8)
             }
-            .overlay(alignment: .bottom) { bottomBars }
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: sheet) { s in
-                Group {
-                    switch s {
-                    case .place(let p):
-                        PlaceSheet(place: p, model: model, here: here.location, parked: isParked(p), onDirections: { model.directions(to: p) },
-                                   onAddStop: { model.addStop(p) }, onClearParked: { ParkedCar.clear(); parked = nil; model.selected = nil })
-                    case .trip:
-                        TripSheet(model: model, here: here.location, onStart: startNav)
+            .overlay(alignment: .bottom) { if sheet.wrappedValue == nil { bottomBars } }
+            // The place card or directions sit in a panel on the map (not a sheet), so the tab bar stays.
+            .overlay {
+                if let s = sheet.wrappedValue {
+                    MapPanel(big: $panelBig, onClose: { withAnimation(.snappy) { sheet.wrappedValue = nil } }) {
+                        switch s {
+                        case .place(let p):
+                            PlaceSheet(place: p, model: model, here: here.location, parked: isParked(p), onDirections: { model.directions(to: p) },
+                                       onAddStop: { model.addStop(p) }, onClearParked: { ParkedCar.clear(); parked = nil; model.selected = nil })
+                        case .trip:
+                            TripSheet(model: model, here: here.location, onStart: startNav)
+                        }
                     }
+                    .id(s.id)
+                    .transition(.move(edge: .bottom))
                 }
-                .presentationDetents([.fraction(0.35), .medium, .large])
-                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             }
+            .animation(.snappy, value: sheet.wrappedValue?.id)
+            .onChange(of: sheet.wrappedValue?.id) { _, _ in panelBig = false }
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 model.link = session.link
                 model.household = store.household
@@ -177,7 +183,7 @@ struct MapsView: View {
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local)).onEnded { v in
                 if case .second(true, let drag?) = v, let c = proxy.convert(drag.location, from: .local) { dropPin(c) }
             })
-            .overlay(alignment: .bottomTrailing) { layers.padding(.trailing, 12).padding(.bottom, nav.active || sharer.on ? 110 : 40) }
+            .overlay(alignment: .trailing) { layers.padding(.trailing, 12) }
         }
     }
 
@@ -505,13 +511,13 @@ private struct PlaceSheet: View {
     var body: some View {
         List {
             header
-            if let scene { Section { LookAroundPreview(initialScene: scene).frame(height: 170).listRowInsets(EdgeInsets()) } }
             actions
+            if let scene { Section { LookAroundPreview(initialScene: scene).frame(height: 130).listRowInsets(EdgeInsets()) } }
             if !photos.isEmpty { photoStrip }
             if let details { googleInfo(details) }
             else if !parked { Section { Button { Task { await loadDetails() } } label: { HStack { Label("Photos, reviews and hours", systemImage: "photo.on.rectangle"); if loadingDetails { Spacer(); ProgressView() } } } } }
             transitSection
-            Section {
+            Section { DisclosureGroup("More") {
                 LabeledContent("Coordinates") {
                     Button(coordText) { UIPasteboard.general.string = coordText }.font(.footnote.monospacedDigit())
                 }
@@ -519,7 +525,7 @@ private struct PlaceSheet: View {
                 if let uv = air?.uv { LabeledContent("UV index", value: String(format: "%.0f", uv)) }
                 Button { MKMapItem(placemark: MKPlacemark(coordinate: place.coordinate)).with(name: place.name).openInMaps() } label: { Label("Open in Apple Maps", systemImage: "map") }
                 Button { if let u = URL(string: "https://www.google.com/maps/search/?api=1&query=\(place.coordinate.latitude),\(place.coordinate.longitude)") { openURL(u) } } label: { Label("Open in Google Maps", systemImage: "globe") }
-            }
+            } }
             if parked { Section { Button("Clear parked car", role: .destructive, action: onClearParked) } }
         }
         .task { await loadBasics() }
@@ -538,9 +544,9 @@ private struct PlaceSheet: View {
 
     private var header: some View {
         Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(place.name).font(.title2.bold())
-                if !place.address.isEmpty { Text(place.address).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(place.name).font(.title3.bold()).lineLimit(2)
+                if !place.address.isEmpty { Text(place.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
                 HStack(spacing: 8) {
                     if let r = place.rating ?? details?.rating { Label(String(format: "%.1f", r), systemImage: "star.fill").foregroundStyle(.orange) }
                     if let price = place.price ?? details?.price { Text(price).foregroundStyle(.secondary) }
@@ -555,34 +561,43 @@ private struct PlaceSheet: View {
         }
     }
 
+    /// One row of buttons, icon over label (like Apple Maps), so nothing needs scrolling to reach.
     private var actions: some View {
         Section {
-            HStack(spacing: 8) {
-                Button(action: onDirections) { Label(parked ? "Walk there" : "Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
-                    .buttonStyle(.borderedProminent).tint(.teal)
-                if model.trip != nil && !parked { Button(action: onAddStop) { Label("Add stop", systemImage: "plus") }.buttonStyle(.bordered) }
+            HStack(spacing: 6) {
+                Button(action: onDirections) { tile(parked ? "Walk" : "Directions", "arrow.triangle.turn.up.right.diamond.fill", prominent: true) }
+                if model.trip != nil && !parked { Button(action: onAddStop) { tile("Add stop", "plus") } }
+                if let phone = place.phone ?? details?.phone, let u = URL(string: "tel:" + phone.filter { $0.isNumber || $0 == "+" }) {
+                    Button { openURL(u) } label: { tile("Call", "phone.fill") }
+                }
+                if let site = place.website ?? details?.website.flatMap({ URL(string: $0) }) {
+                    Button { openURL(site) } label: { tile("Website", "safari") }
+                }
                 if !parked {
                     Menu {
                         Button("Favourites") { ask("Favourites") }
                         ForEach(Place.labels, id: \.list) { l in Button("Set as \(l.name)") { Task { await model.save(place, list: l.list) } } }
                         if place.savedId != nil || place.isPin { Button("Rename") { name = place.name; saveList = nil; naming = place.name } }
-                    } label: { Label("Save", systemImage: "heart") }
-                        .buttonStyle(.bordered)
-                }
-            }
-            HStack(spacing: 8) {
-                if let phone = place.phone ?? details?.phone, let u = URL(string: "tel:" + phone.filter { $0.isNumber || $0 == "+" }) {
-                    Button { openURL(u) } label: { Label("Call", systemImage: "phone") }.buttonStyle(.bordered)
-                }
-                if let site = place.website ?? details?.website.flatMap({ URL(string: $0) }) {
-                    Button { openURL(site) } label: { Label("Website", systemImage: "safari") }.buttonStyle(.bordered)
+                    } label: { tile("Save", "heart") }
                 }
                 if let share = URL(string: "https://maps.apple.com/?ll=\(place.coordinate.latitude),\(place.coordinate.longitude)&q=\(place.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Place")") {
-                    ShareLink(item: share, subject: Text(place.name)) { Label("Share", systemImage: "square.and.arrow.up") }.buttonStyle(.bordered)
+                    ShareLink(item: share, subject: Text(place.name)) { tile("Share", "square.and.arrow.up") }
                 }
             }
-            .labelStyle(.titleAndIcon).font(.subheadline)
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
         }
+    }
+
+    private func tile(_ title: String, _ icon: String, prominent: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .foregroundStyle(prominent ? Color.white : Color.teal)
+        .background(prominent ? Color.teal : Color.teal.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private func ask(_ list: String) { name = place.name; saveList = list; naming = place.name }
@@ -611,7 +626,7 @@ private struct PlaceSheet: View {
             if let g = d.google, let u = URL(string: g) { Button { openURL(u) } label: { Label("Menu, bookings and more on Google", systemImage: "fork.knife") } }
         }
         if let reviews = d.reviews, !reviews.isEmpty {
-            Section("Reviews") {
+            Section { DisclosureGroup("Reviews (\(reviews.count))") {
                 ForEach(reviews, id: \.self) { r in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -623,7 +638,7 @@ private struct PlaceSheet: View {
                         Text(r.text).font(.footnote).lineLimit(6)
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -687,6 +702,54 @@ private struct PlaceSheet: View {
                 if let data = try? await api.photo(ph.name), let img = UIImage(data: data) { photos.append(img) }
             }
         } catch { model.problem = "Couldn't load details: \(error.localizedDescription)" }
+    }
+}
+
+/// A panel on the map for a place card or directions. Unlike a sheet it leaves the tab bar visible.
+/// Drag or tap the handle to make it taller or shorter; drag it down (or tap X) to close.
+private struct MapPanel<Content: View>: View {
+    @Binding var big: Bool
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { g in
+            let h = g.size.height * (big ? 0.85 : 0.44)
+            VStack(spacing: 0) {
+                ZStack {
+                    Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 38, height: 5)
+                    HStack {
+                        Spacer()
+                        Button(action: onClose) {
+                            Image(systemName: "xmark.circle.fill").font(.title2).symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.snappy) { big.toggle() } }
+                .gesture(DragGesture(minimumDistance: 8)
+                    .updating($drag) { v, s, _ in s = v.translation.height }
+                    .onEnded { v in
+                        withAnimation(.snappy) {
+                            if v.translation.height < -40 { big = true }
+                            else if v.translation.height > 40 { if big { big = false } else { onClose() } }
+                        }
+                    })
+                content
+                    .scrollContentBackground(.hidden)
+                    .listSectionSpacing(.compact)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(height: min(g.size.height, max(140, h - drag)))
+            .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: -2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
     }
 }
 
