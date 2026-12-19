@@ -7,6 +7,7 @@ import { kvGet, kvSet } from './store.js';
 import { page, go, state, canIn } from './app.js';
 import { STARTER, ACTIVITIES, WEATHER, CATEGORIES, packingList, nightsBetween, asTemplate } from './packing.js';
 import { CURRENCY, RATES_KNOWN, flag } from './countries.js';
+import { offlineInfo, saveOffline, forgetOffline, openTripFile } from './tripoffline.js';
 
 export const KINDS = [['flight', 'Flight', 'plane'], ['train', 'Train', 'train'], ['transit', 'Bus, tram or ferry', 'route'], ['car', 'Car or taxi', 'car'], ['stay', 'Stay', 'bed'], ['activity', 'Activity', 'pin'], ['food', 'Food', 'chef'], ['note', 'Note', 'note']];
 const KIND = Object.fromEntries(KINDS.map(([k, l, i]) => [k, { label: l, icon: i }]));
@@ -282,6 +283,30 @@ export async function renderTrip(main, { id, tab }) {
   const head = h('div');
   const tabs = h('nav', { class: 'ch-tabs' });
   const save = () => kvSet(`trip:${id}`, { trip, items, stops, shares, rev });
+  // Save for offline: files and the map around the bookings (tripoffline.js).
+  const offlineBtn = h('button', { type: 'button', class: 'btn ghost small', title: 'Keep this trip\'s files and maps on this device' }, icon('download'), 'Save for offline');
+  const showOffline = (info) => {
+    offlineBtn.replaceChildren(icon('download'), info ? `Saved ${new Date(info.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : 'Save for offline');
+    offlineBtn.title = info ? `On this device: ${info.files} of ${info.of} files, ${info.tiles} map tiles. Click to update or remove.` : 'Keep this trip\'s files and maps on this device';
+  };
+  offlineInfo(id).then(showOffline);
+  offlineBtn.addEventListener('click', async () => {
+    const info = await offlineInfo(id);
+    if (info) {
+      const pick = await dialog('Saved for offline', h('p', null, `Saved ${new Date(info.at).toLocaleString()}: ${info.files} of ${info.of} files and ${info.tiles} map tiles around the bookings. The plan and packing list are always kept once opened.`),
+        [{ label: 'Remove from this device', value: 'remove', danger: true }, { label: 'Update', value: 'update', primary: true }]);
+      if (pick === 'remove') { await forgetOffline(id); showOffline(null); toast('Removed from this device'); return; }
+      if (pick !== 'update') return;
+    }
+    if (!navigator.onLine) { toast('Connect to the internet first'); return; }
+    offlineBtn.disabled = true;
+    try {
+      const done = await saveOffline(trip, stops, (msg) => offlineBtn.replaceChildren(icon('download'), msg));
+      save();
+      showOffline(done);
+      toast(`Saved for offline: ${done.files} of ${done.of} files${done.tiles ? ' and the maps' : ''}`);
+    } catch (er) { fail(er); showOffline(info); } finally { offlineBtn.disabled = false; }
+  });
   let current = tab;
   const side = h('aside', { class: 'ch-trip-side' });
   let sideDone = false;
@@ -290,6 +315,7 @@ export async function renderTrip(main, { id, tab }) {
     const cd = countdown(trip);
     head.replaceChildren(
       h('div', { class: 'ch-head' }, h('a', { class: 'icon-btn', href: '#/trips', 'aria-label': 'All trips' }, icon('left')), h('h1', null, trip.name), cd ? h('span', { class: 'ch-badge' }, cd) : null, h('span', { class: 'ch-grow' }),
+        offlineBtn,
         cook ? h('button', { type: 'button', class: 'icon-btn', title: 'More', onclick: (e) => menu(e.currentTarget, [
           { label: 'Edit trip details', icon: 'edit', onclick: async () => { try { const t = await editTripDetails(trip); if (t) { trip = t; sideDone = false; save(); draw(); } } catch (er) { fail(er); } } },
           { label: 'Download calendar file', icon: 'calendar', onclick: () => { location.href = `/api/v1/trips/${id}/calendar`; } },
@@ -480,7 +506,7 @@ export async function renderTrip(main, { id, tab }) {
           s.place.name || s.dest.name ? h('div', { class: 'muted small' }, s.place.name ? (placeLink(s.place) ? h('a', { href: placeLink(s.place), target: '_blank', rel: 'noopener noreferrer' }, s.place.name) : s.place.name) : null, s.dest.name ? ` → ${s.dest.name}` : null) : null,
           s.ref ? h('span', { class: 'ch-chip ch-ref', title: 'Booking reference' }, s.ref) : null,
           s.notes ? h('p', { class: 'ch-pre small' }, s.notes) : null,
-          s.files.length ? h('div', { class: 'ch-chips' }, s.files.map((f) => h('a', { class: 'ch-chip', href: `/api/v1/trip-files/${id}/${f.id}`, target: '_blank', rel: 'noopener' }, icon('note'), f.name))) : null,
+          s.files.length ? h('div', { class: 'ch-chips' }, s.files.map((f) => h('a', { class: 'ch-chip', href: `/api/v1/trip-files/${id}/${f.id}`, target: '_blank', rel: 'noopener', onclick: (e) => openTripFile(e, id, f, () => toast('This file wasn\'t saved for offline. Use Save for offline on the trip next time.')) }, icon('note'), f.name))) : null,
           h('div', { class: 'ch-row' },
             MOVES.has(s.kind) && ll(s.place) && ll(s.dest) ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => routeDialog(s.place, s.dest, s) }, icon('route'), 'Route and times') : null,
             to && from && ll(to) && ll(from) && !MOVES.has(s.kind) ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => routeDialog(from, to, { day: next.day || s.day, time: s.endTime || s.time, title: `${s.title} → ${next.title}` }) }, icon('route'), `Get to ${next.title}`) : null)),

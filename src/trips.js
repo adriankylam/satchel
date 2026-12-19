@@ -9,6 +9,8 @@ import { ORIGIN, siteOrigin } from './origin.js';
 import { tripRole, roleIn, rank } from './roles.js';
 import { tripTasks } from './triptasks.js';
 import { addItems } from './lists.js';
+import { syncStopToLog, stopDeleted } from './flightsync.js';
+import { flightsChanged } from './flightwatch.js';
 
 const KINDS = ['flight', 'train', 'transit', 'car', 'stay', 'activity', 'food', 'note'];
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -203,14 +205,21 @@ export function tripIcs(trip, stops, { origin = ORIGIN, stamp = new Date() } = {
 
 // ---------- Routes ----------
 
+// A flight booking goes in the Flight log too (src/flightsync.js). Never fails the booking.
+async function toLog(env, household, user, stop) {
+  if (!stop || stop.kind !== 'flight') return;
+  try { if (await syncStopToLog(env, household, user, stop)) await flightsChanged(env); } catch (e) { console.warn('plan -> flight log', e && e.message); }
+}
+
 // Adds a cleaned stop to a trip (used by the plan and by email-in). -> the stop.
-export async function insertStop(env, trip, b) {
+export async function insertStop(env, trip, b, user = null) {
   const s = cleanStop(b);
   const t = Date.now();
   const sid = newId();
   await env.DB.prepare('INSERT INTO trip_stops (id, trip, day, time, end_day, end_time, kind, title, place, dest, ref, notes, files, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(sid, trip, s.day, s.time, s.end_day, s.end_time, s.kind, s.title, s.place, s.dest, s.ref, s.notes, '[]', s.position, t, t).run();
   await bump(env, trip);
+  await toLog(env, null, user, { id: sid, trip, ...s });
   return outStop({ id: sid, trip, ...s });
 }
 
@@ -372,6 +381,7 @@ export const tripRoutes = {
       .bind(sid, id, s.day, s.time, s.end_day, s.end_time, s.kind, s.title, s.place, s.dest, s.ref, s.notes, '[]', s.position, t, t).run();
     await bump(env, id);
     if (s.kind === 'flight' && ctx.waitUntil) ctx.waitUntil(tripTasks(env, ctx.user, id).catch(() => 0));
+    await toLog(env, null, ctx.user.email, { id: sid, trip: id, ...s });
     return json({ stop: outStop({ id: sid, trip: id, ...s }) }, { status: 201 });
   },
   'PUT /api/v1/trip-stops/:id': async (req, env, ctx, { id }) => {
@@ -381,7 +391,9 @@ export const tripRoutes = {
     await env.DB.prepare('UPDATE trip_stops SET day = ?, time = ?, end_day = ?, end_time = ?, kind = ?, title = ?, place = ?, dest = ?, ref = ?, notes = ?, position = ?, updated_at = ? WHERE id = ?')
       .bind(s.day, s.time, s.end_day, s.end_time, s.kind, s.title || row.title, s.place, s.dest, s.ref, s.notes, s.position, Date.now(), id).run();
     await bump(env, row.trip);
-    return json({ stop: outStop(await env.DB.prepare('SELECT * FROM trip_stops WHERE id = ?').bind(id).first()) });
+    const saved = await env.DB.prepare('SELECT * FROM trip_stops WHERE id = ?').bind(id).first();
+    await toLog(env, row.household, ctx.user.email, saved);
+    return json({ stop: outStop(saved) });
   },
   'DELETE /api/v1/trip-stops/:id': async (req, env, ctx, { id }) => {
     const { row, fail } = await childFor(env, ctx, 'trip_stops', id, 'cook');
@@ -389,6 +401,7 @@ export const tripRoutes = {
     const keys = parseJSON(row.files, []).map((f) => f.key);
     if (keys.length) await env.FILES.delete(keys);
     await env.DB.prepare('DELETE FROM trip_stops WHERE id = ?').bind(id).run();
+    if (row.kind === 'flight') await stopDeleted(env, id).catch((e) => console.warn('flight log', e && e.message));
     await bump(env, row.trip);
     return json({ ok: true });
   },

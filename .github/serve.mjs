@@ -26,7 +26,8 @@ const assets = { fetch: async (req) => {
   } catch { return new Response('not found', { status: 404 }); }
 } };
 
-export function makeEnv() { return freshEnv({ ASSETS: assets }); }
+// VERSION=abc123 tries the versioned /v/<build>/ files (src/build.js) as on Cloudflare.
+export function makeEnv() { return freshEnv({ ASSETS: assets, ...(process.env.VERSION ? { VERSION: { id: process.env.VERSION } } : {}) }); }
 
 export function serve(env, port = 0) {
   return new Promise((resolve) => {

@@ -34,6 +34,18 @@ What it does:
   Airports come from `public/assets/airports.v1.json` (about 8,000 airports with IATA codes,
   from [mwgg/Airports](https://github.com/mwgg/Airports), MIT). Stored in D1 (migration 4:
   `flights`, `flight_fields`, `flight_shares`, `visited_countries`), per household.
+  Flight bookings in a trip's plan (typed in or emailed in) and the flight log stay in step
+  (`src/flightsync.js`, migration 6 `flights.stop`), and with `AERODATABOX_KEY` and the Howl
+  binding each flight is checked 4 h, 90 min and 30 min before it leaves, with a Howl alert for
+  a cancellation, a delay of 15 minutes or more, or a gate (`src/flightwatch.js`; no cron, the
+  ChowClock alarm wakes for it).
+- **Save for offline** on a trip keeps its attached files and the map around each booking on
+  the device (`public/assets/tripoffline.js`); the plan and packing list are kept anyway.
+- **Maps** (`#/maps`, web and iPhone): place search, saved lists, Home and Work, directions with
+  live PTV departures, layers, places along the way, live location links (`/share/live/#token`).
+  iPhone widgets: Travel time (Apple Maps, by car, public transport or walking; long-press >
+  Edit Widget) and the navigation Live Activity. Train departures are Dogear's widget.
+- **Meals** (`#/meals/...`): recipes, meal plans and cookbooks (was all of Chow).
 - **Cards** (`#/cards`, **iPhone app only**): loyalty, membership and library cards with a big
   barcode for the checkout (Code 128, EAN-13 and QR drawn on the page, so it works offline),
   logos found from the shop's website, and **Add to Apple Wallet**. The cards are kept only in
@@ -49,6 +61,15 @@ What it does:
 | --- | --- | --- |
 | `GOOGLE_MAPS_KEY` | Place search, routes with times, the trip map (Places API (New), Routes API, Maps Static API), called only by the Worker | Destinations are found with Open-Meteo; no routes or map |
 | `PTV_DEVID`, `PTV_KEY` | Live departures for Victorian train, tram and bus stops in a route | No live departures |
+| `AERODATABOX_KEY` | Flight lookups by number and date, and the flight-day alerts | adsbdb lookups (route only), no alerts |
 
 Weather (Open-Meteo), holidays (Nager.Date) and exchange rates (Frankfurter) need no key.
 Kennel can pause maps calls with the `chow:maps` flag.
+
+## Files and caching
+
+The website's pages load their scripts and styles from `/v/<build>/` (this deploy's id, from
+the `VERSION` binding), which the Worker serves from `public/assets/` with a one-year cache
+(`src/build.js`). A deploy changes the folder, so phones and browsers download the app once
+per deploy and otherwise open it from their cache. The files stay in `public/assets/` (the
+iPhone app bundles them as they are). `npm run serve` with `VERSION=abc123` tries this locally.

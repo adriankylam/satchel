@@ -219,6 +219,15 @@ export const MIGRATIONS = [
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0)`,
     `CREATE INDEX IF NOT EXISTS live_shares_owner ON live_shares(owner, expires_at)`,
   ],
+  // 6: Flights and trip bookings kept in step (src/flightsync.js): stop = the trip_stops row this
+  // flight goes with. watch: what the flight-day checks last saw (src/flightwatch.js):
+  // { checks: [ms...], status, departs, gate, terminal }.
+  [
+    `ALTER TABLE flights ADD COLUMN stop TEXT`,
+    `ALTER TABLE flights ADD COLUMN watch TEXT NOT NULL DEFAULT '{}'`,
+    `CREATE INDEX IF NOT EXISTS flights_stop ON flights(stop)`,
+    `CREATE INDEX IF NOT EXISTS flights_departs ON flights(departs)`,
+  ],
 ];
 
 let ready = null;

@@ -168,7 +168,7 @@ export async function takeEmail(env, { from, raw, results }) {
       const dup = await env.DB.prepare('SELECT id FROM trip_stops WHERE trip = ? AND ref = ? AND kind = ? AND COALESCE(day, \'\') = ?').bind(trip.id, s.ref, s.kind, s.day || '').first();
       if (dup) { added.push({ trip: trip.id, stop: dup.id, existing: true }); continue; }
     }
-    const stop = await insertStop(env, trip.id, s);
+    const stop = await insertStop(env, trip.id, s, email);
     added.push({ trip: trip.id, name: trip.name, stop: stop.id });
   }
   for (const t of new Set(added.filter((a) => !a.existing).map((a) => a.trip))) await tripTasks(env, user, t).catch(() => 0);
@@ -209,7 +209,7 @@ export const inboxRoutes = {
     const item = list.find((x) => x.id === id);
     if (!item) return error(404, 'gone', 'Already filed');
     const stops = item.stops && item.stops.length ? item.stops : [{ kind: 'note', title: item.subject, notes: item.text }];
-    for (const s of stops) await insertStop(env, trip.id, s);
+    for (const s of stops) await insertStop(env, trip.id, s, ctx.user.email);
     await saveInbox(env, household, list.filter((x) => x.id !== id));
     return json({ filed: stops.length });
   },

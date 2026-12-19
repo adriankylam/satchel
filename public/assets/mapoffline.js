@@ -112,5 +112,40 @@ export async function saveArea(map, onProgress) {
 
 export async function forgetArea(area) {
   const cache = await caches.open(TILE_CACHE);
-  await Promise.all(tilesFor(area.bounds).map(([z, x, y]) => cache.delete(key(area.template.replace('{z}', z).replace('{x}', x).replace('{y}', y)))));
+  await Promise.all(tilesFor(area.bounds, { to: area.to || 14 }).map(([z, x, y]) => cache.delete(key(area.template.replace('{z}', z).replace('{x}', x).replace('{y}', y)))));
+}
+
+// Download boxes without a map on screen (a trip's "Save for offline"): OpenFreeMap's vector
+// tiles, zoom 8 up to `to` (lowered until the boxes fit), plus the light style's files.
+// boxes: [{ s, w, n, e }]. -> { areas: [{ bounds, template }], tiles, failed }
+export async function saveBoxes(boxes, onProgress) {
+  if (!window.caches) throw new Error('This browser can\'t keep maps offline');
+  await json('https://tiles.openfreemap.org/styles/positron').catch(() => null);
+  const tj = await json(`${HOST}planet`);
+  const template = (tj.tiles || [])[0];
+  if (!template) throw new Error('The map didn\'t answer');
+  let to = 14;
+  const count = (z) => boxes.reduce((n, b) => n + tilesFor(b, { to: z }).length, 0);
+  while (to > 10 && count(to) > MAX_TILES) to--;
+  const list = boxes.flatMap((b) => tilesFor(b, { to }));
+  const cache = await caches.open(TILE_CACHE);
+  let done = 0; let failed = 0;
+  const queue = [...new Map(list.map((t) => [t.join('/'), t])).values()];
+  const total = queue.length;
+  const worker = async () => {
+    while (queue.length) {
+      const [z, x, y] = queue.shift();
+      const url = template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      try {
+        if (!(await cache.match(key(url)))) {
+          const res = await fetch(url);
+          if (res.ok) await cache.put(key(url), res); else if (res.status !== 404) failed++;
+        }
+      } catch { failed++; }
+      done++;
+      if (onProgress && done % 25 === 0) onProgress(done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return { areas: boxes.map((b) => ({ bounds: b, template, to })), tiles: total, failed };
 }

@@ -13,6 +13,8 @@ import { newId, parseJSON } from './db.js';
 import { body, clean, text, num, int, need, pickHousehold, DAY_RE, sha256, token } from './util.js';
 import { siteOrigin } from './origin.js';
 import { tally } from './travel.js';
+import { syncLogToStop } from './flightsync.js';
+import { flightsChanged } from './flightwatch.js';
 
 export const SEAT_CLASSES = ['economy', 'economy+', 'business', 'first', 'private'];
 export const SEATS = ['window', 'middle', 'aisle', 'pilot', 'copilot', 'jumpseat', 'other'];
@@ -196,7 +198,7 @@ export function outFlight(f) {
     km: f.manual_km ?? f.track_km ?? f.distance_km,
     airline: f.airline, airlineCode: f.airline_code, flightNo: f.flight_no, aircraft: f.aircraft, aircraftCode: f.aircraft_code, reg: f.reg, pnr: f.pnr,
     passengers, people: passengers.map((p) => p.name).filter(Boolean),
-    trip: f.trip, note: f.note, custom: parseJSON(f.custom, {}), source: f.source, createdAt: f.created_at, updatedAt: f.updated_at,
+    trip: f.trip, stop: f.stop || null, note: f.note, custom: parseJSON(f.custom, {}), source: f.source, createdAt: f.created_at, updatedAt: f.updated_at,
   };
 }
 
@@ -206,7 +208,7 @@ export async function flightKey(f) {
   return (await sha256([f.day, f.from_code, f.to_code, f.flight_no, f.departs || '', people].join('|'))).slice(0, 32);
 }
 
-const COLS = ['day', 'precision', 'from_airport', 'to_airport', 'from_code', 'to_code', 'departs', 'arrives', 'dep_sched', 'arr_sched', 'takeoff_sched', 'takeoff_actual', 'landing_sched', 'landing_actual',
+export const FLIGHT_COLS = ['day', 'precision', 'from_airport', 'to_airport', 'from_code', 'to_code', 'departs', 'arrives', 'dep_sched', 'arr_sched', 'takeoff_sched', 'takeoff_actual', 'landing_sched', 'landing_actual',
   'dep_terminal', 'dep_gate', 'arr_terminal', 'arr_gate', 'minutes', 'distance_km', 'manual_km', 'airline', 'airline_code', 'flight_no', 'aircraft', 'aircraft_code', 'reg', 'pnr', 'passengers', 'trip', 'note', 'custom'];
 
 function invalid(f) {
@@ -223,12 +225,12 @@ async function flightFor(env, ctx, id, min) {
   return deny ? { fail: deny } : { row };
 }
 
-async function insert(env, household, user, f, source, key) {
+export async function insertFlight(env, household, user, f, source, key) {
   const id = newId();
   const t = Date.now();
-  const r = await env.DB.prepare(`INSERT INTO flights (id, household, ${COLS.join(', ')}, source, source_key, created_by, created_at, updated_at)
-    VALUES (?, ?, ${COLS.map(() => '?').join(', ')}, ?, ?, ?, ?, ?) ON CONFLICT(household, source_key) DO NOTHING`)
-    .bind(id, household, ...COLS.map((c) => f[c] ?? null), source, key, user, t, t).run();
+  const r = await env.DB.prepare(`INSERT INTO flights (id, household, ${FLIGHT_COLS.join(', ')}, source, source_key, created_by, created_at, updated_at)
+    VALUES (?, ?, ${FLIGHT_COLS.map(() => '?').join(', ')}, ?, ?, ?, ?, ?) ON CONFLICT(household, source_key) DO NOTHING`)
+    .bind(id, household, ...FLIGHT_COLS.map((c) => f[c] ?? null), source, key, user, t, t).run();
   return r.meta && r.meta.changes === 0 ? null : id;
 }
 const one = async (env, id) => outFlight(await env.DB.prepare('SELECT * FROM flights WHERE id = ?').bind(id).first());
@@ -366,8 +368,9 @@ export async function countLookup(env, url, headers) {
   await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('adb:quota', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(v).run().catch(() => null);
 }
 
-async function getJSON(url, headers = {}, env = null) {
-  const res = await fetch(url, { headers: { accept: 'application/json', ...UA, ...headers }, cf: { cacheTtl: 3600, cacheEverything: true } });
+async function getJSON(url, headers = {}, env = null, fresh = false) {
+  // Lookups are kept at the edge for an hour, except the flight-day checks (src/flightwatch.js).
+  const res = await fetch(url, { headers: { accept: 'application/json', ...UA, ...headers }, cf: fresh ? { cacheTtl: 0 } : { cacheTtl: 3600, cacheEverything: true } });
   if (env && res.headers.get('cf-cache-status') !== 'HIT') await countLookup(env, url, res.headers);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`);
@@ -375,17 +378,17 @@ async function getJSON(url, headers = {}, env = null) {
 }
 const adsbAirport = (a) => (a ? { icao: a.icao_code, iata: a.iata_code, name: a.name, city: a.municipality, country: a.country_iso_name, lat: a.latitude, lng: a.longitude } : null);
 
-export async function lookupFlight(env, no, day) {
+export async function lookupFlight(env, no, day, { fresh = false } = {}) {
   const flightNo = clean(no, 10).toUpperCase().replace(/\s+/g, '');
   if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(flightNo)) return { error: 'Type a flight number like QF35' };
   if (env.AERODATABOX_KEY && DAY_RE.test(day || '')) {
-    const list = await getJSON(`https://aerodatabox.p.rapidapi.com/flights/number/${flightNo}/${day}?withAircraftImage=false&withLocation=false`, { 'x-rapidapi-key': env.AERODATABOX_KEY, 'x-rapidapi-host': 'aerodatabox.p.rapidapi.com' }, env);
+    const list = await getJSON(`https://aerodatabox.p.rapidapi.com/flights/number/${flightNo}/${day}?withAircraftImage=false&withLocation=false`, { 'x-rapidapi-key': env.AERODATABOX_KEY, 'x-rapidapi-host': 'aerodatabox.p.rapidapi.com' }, env, fresh);
     const ap = (x) => (x && x.airport ? { icao: x.airport.icao, iata: x.airport.iata, name: x.airport.name, city: x.airport.municipalityName, country: x.airport.countryCode, lat: x.airport.location && x.airport.location.lat, lng: x.airport.location && x.airport.location.lon, tz: x.airport.timeZone } : null);
     const t = (x) => (x ? (x.utc || '').replace(' ', 'T').replace(/Z?$/, 'Z') : null);
     return {
       source: 'AeroDataBox',
       matches: (list || []).map((f) => ({
-        flightNo, airline: f.airline && f.airline.name, airlineCode: f.airline && (f.airline.iata || f.airline.icao),
+        flightNo, status: f.status || '', airline: f.airline && f.airline.name, airlineCode: f.airline && (f.airline.iata || f.airline.icao),
         from: ap(f.departure), to: ap(f.arrival), aircraft: f.aircraft && f.aircraft.model, reg: f.aircraft && f.aircraft.reg,
         depSched: f.departure && t(f.departure.scheduledTime), arrSched: f.arrival && t(f.arrival.scheduledTime),
         departs: f.departure && t(f.departure.revisedTime || f.departure.runwayTime), arrives: f.arrival && t(f.arrival.revisedTime || f.arrival.runwayTime),
@@ -441,7 +444,10 @@ export const flightRoutes = {
     try { f = cleanFlight(b, {}, await fieldsOf(env, household)); } catch (e) { return error(400, 'custom', e.message); }
     const bad = invalid(f);
     if (bad) return error(400, ...bad);
-    const id = await insert(env, household, ctx.user.email, f, 'satchel', `m:${newId()}`);
+    const id = await insertFlight(env, household, ctx.user.email, f, 'satchel', `m:${newId()}`);
+    // A flight in a trip's dates goes in that trip's plan too (src/flightsync.js).
+    await syncLogToStop(env, id).catch((e) => console.warn('flight -> plan', e && e.message));
+    await flightsChanged(env);
     return json({ flight: await one(env, id) }, { status: 201 });
   },
   // Many flights at once (an import). -> { added, skipped, invalid }. skipped: already in the log.
@@ -459,7 +465,7 @@ export const flightRoutes = {
       let f;
       try { f = cleanFlight(raw || {}, {}, null); } catch { bad++; continue; }
       if (invalid(f)) { bad++; continue; }
-      const id = await insert(env, household, ctx.user.email, f, source, `i:${await flightKey(f)}`);
+      const id = await insertFlight(env, household, ctx.user.email, f, source, `i:${await flightKey(f)}`);
       if (id) { added++; ids.push(id); } else skipped++;
       // Tracks from AirTrail exports come with the flight.
       if (id && raw.track && Array.isArray(raw.track.points)) {
@@ -471,6 +477,7 @@ export const flightRoutes = {
         }
       }
     }
+    if (added) await flightsChanged(env);
     return json({ added, skipped, invalid: bad, ids });
   },
   'PUT /api/v1/flights/:id': async (req, env, ctx, { id }) => {
@@ -480,7 +487,9 @@ export const flightRoutes = {
     try { f = cleanFlight(await body(req), row, await fieldsOf(env, row.household)); } catch (e) { return error(400, 'custom', e.message); }
     const bad = invalid(f);
     if (bad) return error(400, ...bad);
-    await env.DB.prepare(`UPDATE flights SET ${COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).bind(...COLS.map((c) => f[c] ?? null), Date.now(), id).run();
+    await env.DB.prepare(`UPDATE flights SET ${FLIGHT_COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).bind(...FLIGHT_COLS.map((c) => f[c] ?? null), Date.now(), id).run();
+    if (row.stop) await syncLogToStop(env, id).catch((e) => console.warn('flight -> plan', e && e.message));
+    await flightsChanged(env);
     return json({ flight: await one(env, id) });
   },
   'DELETE /api/v1/flights/:id': async (req, env, ctx, { id }) => {

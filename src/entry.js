@@ -23,6 +23,7 @@ import { shopLists, shopList, shopRev, shopAdd, shopTick, shopRemove } from './s
 import { ORIGIN } from './origin.js';
 import { tripsFeed } from './tripsfeed.js';
 import { usage } from './travel.js';
+import { nextFlightCheck, runFlightChecks } from './flightwatch.js';
 
 async function run(env, fn) {
   try {
@@ -165,11 +166,13 @@ export class ChowSave extends WorkerEntrypoint {
   }
 }
 
-// One instance ("clock"): its alarm is set to the next webhook due time.
+// One instance ("clock"): its alarm is set to the next webhook or flight-day check due time.
 export class ChowClock extends DurableObject {
   async schedule() {
     await ensureSchema(this.env.DB);
-    const t = await nextDue(this.env);
+    const hooks = await nextDue(this.env);
+    const flight = await nextFlightCheck(this.env).catch(() => null);
+    const t = hooks == null ? flight : flight == null ? hooks : Math.min(hooks, flight);
     if (t == null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(t);
     return t;
@@ -177,6 +180,7 @@ export class ChowClock extends DurableObject {
   async alarm() {
     await ensureSchema(this.env.DB);
     await runDue(this.env);
+    await runFlightChecks(this.env).catch((e) => console.warn('flight checks', e && e.message));
     await this.schedule();
   }
 }
