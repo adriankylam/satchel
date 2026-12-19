@@ -660,9 +660,6 @@ private struct PlaceSheet: View {
                                 }
                             }
                         } else { ProgressView() }
-                        Button { SharedBox.update { $0.stop = SharedStop(id: s.id, type: s.type, name: s.name) }; WidgetCenter.shared.reloadAllTimelines(); model.problem = "\(s.name) is now on the Next departure widget." } label: {
-                            Label("Show on the Next departure widget", systemImage: "rectangle.stack.badge.plus")
-                        }
                     } label: {
                         VStack(alignment: .leading) {
                             Text(s.name).font(.subheadline.weight(.semibold))

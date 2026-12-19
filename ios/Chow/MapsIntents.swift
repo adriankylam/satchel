@@ -43,24 +43,6 @@ struct WhereParkedIntent: AppIntent {
     }
 }
 
-struct NextDepartureIntent: AppIntent {
-    static var title: LocalizedStringResource = "Next departure"
-    static var description = IntentDescription("The next departures from the stop on Satchel's Next departure widget.")
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let s = SharedBox.load()
-        guard let stop = s.stop else { return .result(dialog: "Pin a stop first: open a place in Satchel Maps, then Show stops and departures.") }
-        let deps = (try? await SharedAPI.departures(s, stop: stop)) ?? []
-        let next = deps.compactMap { d -> String? in
-            guard let at = d.date else { return nil }
-            let m = Int(at.timeIntervalSinceNow / 60)
-            return (m <= 0 ? "now" : "in \(m) minutes") + (d.towards.map { " to \($0)" } ?? "")
-        }.prefix(2)
-        if next.isEmpty { return .result(dialog: "No departures from \(stop.name) soon.") }
-        return .result(dialog: "From \(stop.name): \(next.joined(separator: ", then "))." )
-    }
-}
-
 struct SatchelShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: DirectionsHomeIntent(), phrases: ["Directions home in \(.applicationName)", "Take me home with \(.applicationName)"],
@@ -69,7 +51,5 @@ struct SatchelShortcuts: AppShortcutsProvider {
                     shortTitle: "Directions to work", systemImageName: "briefcase.fill")
         AppShortcut(intent: WhereParkedIntent(), phrases: ["Where did I park in \(.applicationName)", "Find my car in \(.applicationName)"],
                     shortTitle: "Where's my car", systemImageName: "car.fill")
-        AppShortcut(intent: NextDepartureIntent(), phrases: ["Next departure in \(.applicationName)", "When's my train in \(.applicationName)"],
-                    shortTitle: "Next departure", systemImageName: "tram.fill")
     }
 }

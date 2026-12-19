@@ -1,13 +1,15 @@
 # Satchel
 
-Recipes, meal plans and shopping lists for the household, at https://satchel.adrianlam.com.
+The household's planner at https://satchel.adrianlam.com: trips, maps, a flight log, loyalty
+cards (iPhone app) and meals (recipes and meal plans). Shopping lists live on the server for
+Dogear's Shopping tab; Satchel itself no longer shows them.
 
 **Was Chow until 18 Dec 2026.** The name, icon, address and Worker name (`satchel`) changed. The repo, its database, R2 bucket, service bindings (`ChowHome`, `ChowSave`, `ChowShop`), the
 `x-chow` header and the iPhone app's bundle id (`com.adrianlam.chow`) keep the old name so
 nothing that talks to it breaks. chow.adrianlam.com still answers: page visits get a 301 to
 satchel.adrianlam.com (`src/origin.js`), API calls (iPhone app, Home Assistant) work as before.
 
-It is also the household's planner for the less-everyday things:
+What it does:
 
 - **Trips** (`#/trips`): a packing list made from a template and the trip's nights, people,
   activities and weather (Open-Meteo forecast, or last year's weather for later trips), ticked

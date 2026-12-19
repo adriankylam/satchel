@@ -16,19 +16,11 @@ struct SharedPoint: Codable, Hashable {
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
 }
 
-/// A PTV stop pinned for the "Next departure" widget.
-struct SharedStop: Codable, Hashable {
-    var id: Int
-    var type: Int
-    var name: String
-}
-
 struct SharedState: Codable {
     var server: URL?
     var token: String?
     var home: SharedPoint?
     var work: SharedPoint?
-    var stop: SharedStop?
     var parked: SharedPoint?
     var parkedAt: Date?
     var here: SharedPoint?
@@ -90,33 +82,6 @@ enum SharedBox {
     }
 
     static func clear() { SecItemDelete(base() as CFDictionary) }
-}
-
-/// One departure from Satchel's PTV proxy.
-struct SharedDeparture: Decodable, Hashable {
-    let at: String
-    let live: Bool
-    let platform: String?
-    let line: String?
-    let towards: String?
-    var date: Date? { ISO8601DateFormatter().date(from: at) }
-}
-
-/// The few calls the widgets make, with the app's device token.
-enum SharedAPI {
-    static func departures(_ s: SharedState, stop: SharedStop) async throws -> [SharedDeparture] {
-        guard let server = s.server, let token = s.token else { throw URLError(.userAuthenticationRequired) }
-        var parts = URLComponents(url: server.appendingPathComponent("api/app/v1/travel/ptv/departures"), resolvingAgainstBaseURL: false)!
-        parts.queryItems = [URLQueryItem(name: "type", value: String(stop.type)), URLQueryItem(name: "stop", value: String(stop.id))]
-        var req = URLRequest(url: parts.url!)
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("1", forHTTPHeaderField: "X-Chow")
-        req.timeoutInterval = 20
-        let (data, res) = try await URLSession.shared.data(for: req)
-        guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        struct Page: Decodable { let departures: [SharedDeparture] }
-        return try JSONDecoder().decode(Page.self, from: data).departures
-    }
 }
 
 #if canImport(ActivityKit)

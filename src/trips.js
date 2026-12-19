@@ -304,14 +304,13 @@ export const tripRoutes = {
     const here = (await env.DB.prepare('SELECT name FROM trip_items WHERE trip = ?').bind(id).all()).results;
     const mine = new Set(here.map((r) => r.name.trim().toLowerCase()));
     const seen = new Map(); // name -> { name, category, onList, packed }
-    for (const t of past) {
-      const rows = (await env.DB.prepare('SELECT name, category, MAX(packed) AS packed FROM trip_items WHERE trip = ? GROUP BY lower(trim(name))').bind(t.id).all()).results;
-      for (const r of rows) {
-        const k = r.name.trim().toLowerCase();
-        const e = seen.get(k) || { name: r.name.trim(), category: r.category, onList: 0, packed: 0 };
-        e.onList += 1; if (r.packed) e.packed += 1;
-        seen.set(k, e);
-      }
+    // One query for all the past trips (was one per trip).
+    const rows = (await env.DB.prepare(`SELECT trip, name, category, MAX(packed) AS packed FROM trip_items WHERE trip IN (${past.map(() => '?').join(',')}) GROUP BY trip, lower(trim(name))`).bind(...past.map((t) => t.id)).all()).results;
+    for (const r of rows) {
+      const k = r.name.trim().toLowerCase();
+      const e = seen.get(k) || { name: r.name.trim(), category: r.category, onList: 0, packed: 0 };
+      e.onList += 1; if (r.packed) e.packed += 1;
+      seen.set(k, e);
     }
     const drop = [], add = [];
     for (const [k, e] of seen) {
