@@ -28,5 +28,9 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Server tests
         run: npm test
+      - name: Smoke test in Chrome (recipe, plan, trip, offline, phone)
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1
+          CHROME=$(which google-chrome) node --no-warnings --import ./tests/cf-shim.mjs .github/smoke.mjs
       - name: Wrangler dry run (Workers Builds only builds main)
         run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/dry
