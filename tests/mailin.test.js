@@ -39,6 +39,11 @@ test('only the top Authentication-Results header (Cloudflare\'s) counts', () => 
   const good = new TextEncoder().encode(`Authentication-Results: mx.cloudflare.net;\r\n dkim=pass header.d=example.com\r\nFrom: owner@example.com\r\n\r\nhi`).buffer;
   assert.equal(senderVerified(topAuthResults(good), 'owner@example.com'), true);
   assert.equal(topAuthResults('From: a@b.c\r\n\r\nAuthentication-Results: x; dkim=pass'), '');
+  // Cloudflare can record its checks in an ARC header instead (Howl's email bug, 19 Dec 2026).
+  const arc = 'ARC-Authentication-Results: i=1; mx.cloudflare.net;\r\n dkim=pass header.d=example.com\r\nFrom: owner@example.com\r\n\r\nhi';
+  assert.equal(senderVerified(topAuthResults(arc), 'owner@example.com'), true);
+  const failed = 'ARC-Authentication-Results: i=1; mx.cloudflare.net; dkim=fail header.d=example.com\r\nAuthentication-Results: x; dkim=pass header.d=example.com\r\n\r\nhi';
+  assert.equal(senderVerified(topAuthResults(failed), 'owner@example.com'), false);
 });
 
 test('email in: bookings land on the matching trip, the rest in the inbox', async () => {

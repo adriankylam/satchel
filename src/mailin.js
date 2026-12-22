@@ -117,15 +117,15 @@ export function senderVerified(results, from) {
   return !!dmarc && dmarc[1] === domain;
 }
 
-// The first Authentication-Results header in the raw message. Cloudflare Email Routing adds its
-// own at the TOP, so one lower down could have been written by the sender (and
+// The first Authentication-Results or ARC-Authentication-Results header in the raw message.
+// Cloudflare Email Routing adds its own (either kind) at the TOP, so one lower down could have been written by the sender (and
 // headers.get() would join them all). Same rule as Paws parcels mail.
 export function topAuthResults(raw) {
   const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw.slice(0, 65536));
   const i = text.search(/\r?\n\r?\n/);
   const head = (i < 0 ? text : text.slice(0, i)).replace(/\r?\n[ \t]+/g, ' ');
-  const line = head.split(/\r?\n/).find((l) => /^authentication-results:/i.test(l));
-  return line ? line.replace(/^authentication-results:\s*/i, '') : '';
+  const line = head.split(/\r?\n/).find((l) => /^(arc-)?authentication-results:/i.test(l));
+  return line ? line.replace(/^(arc-)?authentication-results:\s*/i, '') : '';
 }
 
 // --- inbox (meta table, one JSON list per household) -------------------------------------
