@@ -7,38 +7,39 @@ import { recipeFromHtml, pageBasics } from '../public/assets/schemaorg.js';
 import { guardPaused, retryAfter } from './lib/guard.js';
 import { UA, recipeFor, fetchImage, setImage } from './library.js';
 import { can } from './roles.js';
+import { safeFetch, checkUrl } from './lib/net.js';
 
 const MAX_HTML = 3 * 1024 * 1024;
 // Pictures that are a site's logo or a stand-in, not the dish.
 export const LOGO = /(logo|placeholder|default[-_.]?(image|img|share|og)|brand|favicon|sprite|social[-_]?share|og[-_]?default)/i;
 
+// A web address people may point Satchel at (public http or https, no IP addresses), or null.
 export function okUrl(u) {
   try {
-    const url = new URL(String(u || '').trim());
-    if (!/^https?:$/.test(url.protocol)) return null;
-    // No local or private addresses.
-    if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/i.test(url.hostname) || !url.hostname.includes('.')) return null;
+    const url = new URL(checkUrl(u));
     url.hash = '';
     return url;
   } catch { return null; }
 }
+
+const getPage = (url) => safeFetch(url.href, {
+  userAgent: UA, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', headers: { 'accept-language': 'en-AU,en;q=0.8' },
+  limits: { maxBytes: MAX_HTML, timeoutMs: 15000, maxRedirects: 5 },
+});
 
 export async function scrape(env, rawUrl) {
   const url = okUrl(rawUrl);
   if (!url) return { fail: error(400, 'bad_url', 'That doesn\'t look like a web address') };
   const paused = await guardPaused(env, 'chow:scrape');
   if (paused) return { fail: error(503, 'paused', `Importing from the web is paused: ${paused.reason}`, { headers: { 'retry-after': String(retryAfter(paused)) } }) };
-  let res;
-  try {
-    res = await fetch(url.href, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', 'accept-language': 'en-AU,en;q=0.8' }, redirect: 'follow' });
-  } catch {
+  let page;
+  try { page = await getPage(url); } catch (err) {
+    if (err.code === 'http') return { fail: error(502, 'fetch_failed', `That page answered ${err.status}. Some sites block importers: try "Paste page" instead.`) };
+    if (err.code === 'too_large') return { fail: error(413, 'too_big', 'That page is too big to read') };
     return { fail: error(502, 'fetch_failed', 'Couldn\'t reach that page') };
   }
-  if (!res.ok) return { fail: error(502, 'fetch_failed', `That page answered ${res.status}. Some sites block importers: try "Paste page" instead.`) };
-  const len = Number(res.headers.get('content-length') || 0);
-  if (len > MAX_HTML) return { fail: error(413, 'too_big', 'That page is too big to read') };
-  const html = (await res.text()).slice(0, MAX_HTML);
-  const final = res.url || url.href;
+  const html = page.text;
+  const final = page.url;
   const draft = recipeFromHtml(html, final);
   if (!draft || (!draft.ingredientLines.length && !draft.steps.length)) {
     const b = pageBasics(html);
@@ -55,13 +56,13 @@ async function photoFromSource(env, sourceUrl) {
   if (!url) return { code: 'no_source', error: 'This recipe has no web page to look on' };
   const paused = await guardPaused(env, 'chow:scrape');
   if (paused) return { code: 'paused', error: `Looking on the web is paused: ${paused.reason}`, status: 503 };
-  let res;
-  try {
-    res = await fetch(url.href, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', 'accept-language': 'en-AU,en;q=0.8' }, redirect: 'follow' });
-  } catch { return { code: 'fetch_failed', error: 'Couldn\'t reach the recipe\'s page' }; }
-  if (!res.ok) return { code: 'fetch_failed', error: res.status === 404 || res.status === 410 ? 'The recipe\'s page is gone' : `The recipe's page answered ${res.status}` };
-  const html = (await res.text()).slice(0, MAX_HTML);
-  const final = res.url || url.href;
+  let page;
+  try { page = await getPage(url); } catch (err) {
+    if (err.code !== 'http') return { code: 'fetch_failed', error: 'Couldn\'t reach the recipe\'s page' };
+    return { code: 'fetch_failed', error: err.status === 404 || err.status === 410 ? 'The recipe\'s page is gone' : `The recipe's page answered ${err.status}` };
+  }
+  const html = page.text;
+  const final = page.url;
   const draft = recipeFromHtml(html, final);
   // The page's share picture only counts on a page that really has the recipe: a site that turns
   // importers away answers with a page whose share picture is its logo.

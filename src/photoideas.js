@@ -3,6 +3,7 @@
 // the person picks one, and the browser then saves it with POST /recipes/:id/image-url.
 
 import { json, error } from './lib/http.js';
+import { safeFetch } from './lib/net.js';
 import { guardPaused, retryAfter } from './lib/guard.js';
 import { UA, recipeFor, IMAGE_TYPES, MAX_IMAGE } from './library.js';
 import { okUrl, LOGO } from './scrape.js';
@@ -94,10 +95,10 @@ export const ideaRoutes = {
     const u = okUrl(url.searchParams.get('u'));
     if (!u) return error(400, 'bad_url', 'Not a picture address');
     try {
-      const res = await fetch(u.toString(), { headers: { accept: 'image/avif,image/webp,image/jpeg,image/png,*/*;q=0.5', 'user-agent': UA }, redirect: 'follow', cf: { cacheTtl: 86400 } });
-      const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!res.ok || !IMAGE_TYPES[type] || Number(res.headers.get('content-length') || 0) > MAX_IMAGE) return error(422, 'no_picture', 'No picture there');
-      return new Response(res.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
-    } catch { return error(502, 'no_picture', 'Could not get that picture'); }
+      const pic = await safeFetch(u.toString(), { raw: true, accept: 'image/avif,image/webp,image/jpeg,image/png,*/*;q=0.5', userAgent: UA, limits: { maxBytes: MAX_IMAGE }, cf: { cacheTtl: 86400 } });
+      const type = pic.contentType.split(';')[0].trim().toLowerCase();
+      if (!IMAGE_TYPES[type]) return error(422, 'no_picture', 'No picture there');
+      return new Response(pic.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
+    } catch (err) { if (err.code === 'http' || err.code === 'too_large') return error(422, 'no_picture', 'No picture there'); return error(502, 'no_picture', 'Could not get that picture'); }
   },
 };

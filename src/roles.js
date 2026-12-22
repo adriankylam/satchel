@@ -6,7 +6,7 @@
 //   owner    also the household's members, settings, API tokens, webhooks and imports
 // Collar admins and the owner (ALLOWED_EMAIL) are owners everywhere.
 
-import { verifyAccess, signinReason, reasonCode } from './lib/access.js';
+import { verifyAccess, verifyAccessUser, signinReason, reasonCode } from './lib/access.js';
 import { collarUser, collarRole, CollarUnavailable } from './lib/collar.js';
 
 export { CollarUnavailable };
@@ -20,26 +20,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const cleanEmail = (e) => String(e || '').trim().toLowerCase();
 export const validEmail = (e) => EMAIL_RE.test(e) && e.length <= 200;
 
-function claimedEmail(request) {
-  const token = request.headers.get('Cf-Access-Jwt-Assertion') || '';
-  const part = token.split('.')[1];
-  if (!part) return '';
-  try {
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');
-    const claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
-    return cleanEmail(claims.email);
-  } catch { return ''; }
-}
-
 // -> { email } | { service: true } | { fail: code, message }
 export async function signedIn(request, env, opts) {
   if (!env.ACCESS_TEAM || !env.ACCESS_AUD || !env.ALLOWED_EMAIL) return { fail: 'not_set_up', message: 'The satchel Worker is missing ACCESS_TEAM, ACCESS_AUD or ALLOWED_EMAIL' };
-  const claimed = claimedEmail(request);
-  const e2 = claimed ? { ...env, ALLOWED_EMAIL: claimed } : env;
-  const who = await verifyAccess(request, e2, opts);
-  if (who === 'service') return { service: true };
-  if (who) return { email: cleanEmail(who) };
-  const code = reasonCode(signinReason(request, e2));
+  const email = await verifyAccessUser(request, env, opts);
+  if (email) return { email: cleanEmail(email) };
+  if (await verifyAccess(request, env, opts) === 'service') return { service: true };
+  const code = reasonCode(signinReason(request, env, { anyEmail: true }));
   if (code === 'no_token') return { fail: 'signin', message: 'Sign in through Cloudflare Access first' };
   return { fail: 'token_rejected', message: `Access signed you in, but the token was refused (${code})` };
 }

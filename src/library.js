@@ -5,6 +5,7 @@
 
 import { bookName } from '../public/assets/sources.js';
 import { json, error } from './lib/http.js';
+import { safeFetch } from './lib/net.js';
 import { nextRev, newId, slugify, parseJSON } from './db.js';
 import { body, clean, text, num, int, token, householdIds, need, needAny, pickHousehold } from './util.js';
 import { can, roleIn } from './roles.js';
@@ -251,16 +252,11 @@ export async function setImage(env, row, key) {
 
 // Fetch a picture from the web (URL import). Returns the R2 key or null.
 export async function fetchImage(env, recipeId, url) {
-  if (!/^https?:\/\//i.test(String(url || ''))) return null;
   try {
-    const res = await fetch(url, { headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5', 'user-agent': UA }, redirect: 'follow', cf: { cacheTtl: 3600 } });
-    if (!res.ok) return null;
-    const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const pic = await safeFetch(url, { raw: true, userAgent: UA, accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5', limits: { maxBytes: MAX_IMAGE, timeoutMs: 15000 }, cf: { cacheTtl: 3600 } });
+    const type = pic.contentType.split(';')[0].trim().toLowerCase();
     if (!IMAGE_TYPES[type]) return null;
-    const len = Number(res.headers.get('content-length') || 0);
-    if (len > MAX_IMAGE) return null;
-    const bytes = await res.arrayBuffer();
-    return await putImage(env, recipeId, bytes, type);
+    return await putImage(env, recipeId, pic.body, type);
   } catch { return null; }
 }
 

@@ -4,6 +4,7 @@
 // it) and finds a shop's logo.
 
 import { json, error } from './lib/http.js';
+import { safeFetch } from './lib/net.js';
 import { body, clean, text, num, DAY_RE } from './util.js';
 import { UA, IMAGE_TYPES, MAX_IMAGE } from './library.js';
 import { okUrl } from './scrape.js';
@@ -100,8 +101,9 @@ export const cardRoutes = {
     let html = '';
     let base = site.toString();
     try {
-      const res = await fetch(base, { headers: { accept: 'text/html', 'user-agent': UA }, redirect: 'follow', cf: { cacheTtl: 86400 } });
-      if (res.ok) { base = res.url || base; html = (await res.text()).slice(0, 300000); }
+      const page = await safeFetch(base, { accept: 'text/html', userAgent: UA, cf: { cacheTtl: 86400 } });
+      base = page.url;
+      html = page.text.slice(0, 300000);
     } catch { /* the site may block Workers: still try /favicon.ico */ }
     return json({ icons: iconLinks(html, base) }, { cache: 'private, max-age=3600' });
   },
@@ -110,12 +112,12 @@ export const cardRoutes = {
     const u = okUrl(url.searchParams.get('u'));
     if (!u) return error(400, 'bad_url', 'Not a picture address');
     try {
-      const res = await fetch(u.toString(), { headers: { accept: 'image/png,image/svg+xml,image/*;q=0.8', 'user-agent': UA }, redirect: 'follow', cf: { cacheTtl: 86400 } });
-      let type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const pic = await safeFetch(u.toString(), { raw: true, accept: 'image/png,image/svg+xml,image/*;q=0.8', userAgent: UA, limits: { maxBytes: MAX_IMAGE }, cf: { cacheTtl: 86400 } });
+      let type = pic.contentType.split(';')[0].trim().toLowerCase();
       if (type === 'image/vnd.microsoft.icon' || type === 'image/x-icon') type = 'image/x-icon';
-      if (!res.ok || !(IMAGE_TYPES[type] || type === 'image/x-icon' || type === 'image/svg+xml') || Number(res.headers.get('content-length') || 0) > MAX_IMAGE) return error(422, 'no_picture', 'No picture there');
-      return new Response(res.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
-    } catch { return error(502, 'no_picture', 'Could not get that picture'); }
+      if (!(IMAGE_TYPES[type] || type === 'image/x-icon' || type === 'image/svg+xml')) return error(422, 'no_picture', 'No picture there');
+      return new Response(pic.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+    } catch (err) { if (err.code === 'http' || err.code === 'too_large') return error(422, 'no_picture', 'No picture there'); return error(502, 'no_picture', 'Could not get that picture'); }
   },
 };
 

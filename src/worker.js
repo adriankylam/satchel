@@ -13,6 +13,7 @@ import { makeApi, publicApi } from './api.js';
 import { handleEmail } from './mailin.js';
 import { signedIn, loadUser, cleanEmail, CollarUnavailable } from './roles.js';
 import { isCompatPath, handleCompat } from './compat.js';
+import { isLocal, ownPage, limited, limitedByAddress } from './lib/web.js';
 import { recordTime } from './lib/timespent.js';
 import { seedUnits } from './library.js';
 import { BASE_UNITS } from '../public/assets/ingredients.js';
@@ -24,22 +25,9 @@ export { ChowHome, ChowSave, ChowShop, ChowClock } from './entry.js';
 const api = makeApi();
 const SERVICE_READS = /^\/api\/v1\/(health|today)\/?$/;
 
-function isLocal(url) { return url.hostname === 'localhost' || url.hostname === '127.0.0.1'; }
-
-// Writes must come from this site's own page: same origin, a custom header, and JSON
-// (uploads send the file's own type instead).
 const UPLOAD = /\/(image|assets|photo)$/;
-function writeGuard(request, url) {
-  const origin = request.headers.get('origin');
-  const site = request.headers.get('sec-fetch-site');
-  if (origin && origin !== url.origin) return false;
-  if (!origin && site && site !== 'same-origin') return false;
-  if (request.headers.get('x-chow') !== '1') return false;
-  if (UPLOAD.test(url.pathname)) return true;
-  const type = request.headers.get('content-type');
-  if (type && !/^application\/json\b/i.test(type)) return false;
-  return true;
-}
+// Writes must come from the app's own page. Uploads send the file's own type instead of JSON.
+const writeGuard = (request, url) => ownPage(request, url, 'x-chow', { anyType: UPLOAD.test(url.pathname) });
 
 let seeded = false;
 async function prepare(env) {
@@ -67,12 +55,6 @@ function collarDown(err) {
   return error(503, 'collar_down', 'Sign-in checks are not answering. Try again in a minute.', { headers: { 'retry-after': '30' } });
 }
 
-async function limited(env, key) {
-  if (!env.API_LIMIT) return null;
-  const { success } = await env.API_LIMIT.limit({ key });
-  return success ? null : error(429, 'rate_limited', 'Too many requests. Slow down a little.', { headers: { 'retry-after': '60' } });
-}
-
 export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   const url = new URL(request.url);
   const away = moved(request, url);
@@ -81,7 +63,7 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
 
   if (url.pathname.startsWith('/api/public/')) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'method_not_allowed', 'Read only');
-    const slow = await limited(env, `public:${request.headers.get('cf-connecting-ip') || 'x'}`);
+    const slow = await limitedByAddress(env.API_LIMIT, request);
     if (slow) return slow;
     const fail = await prepare(env);
     if (fail) return fail;
@@ -89,7 +71,7 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   }
   if (url.pathname.startsWith('/api/app/v1/')) return handleApp(request, env, ctx, url, apiImpl);
   if (isCompatPath(url.pathname)) {
-    const slow = await limited(env, `compat:${(request.headers.get('authorization') || '').slice(-12)}`);
+    const slow = await limitedByAddress(env.API_LIMIT, request);
     if (slow) return slow;
     const fail = await prepare(env);
     if (fail) return fail;
@@ -111,7 +93,7 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
     return (await apiImpl(request, env, { ...ctx, user: { email: 'service', admin: true, scopes: {}, prefs: {} } })) || error(404, 'not_found', 'Not found');
   }
   if (write && !writeGuard(request, url)) return error(403, 'cross_site', 'Changes must come from the Satchel page');
-  const slow = await limited(env, `api:${who.email}`);
+  const slow = await limited(env.API_LIMIT, `api:${who.email}`);
   if (slow) return slow;
   const fail = await prepare(env);
   if (fail) return fail;
@@ -129,6 +111,8 @@ const APP_PATH = /^\/api\/app(\/v1\/.*)$/;
 async function handleApp(request, env, ctx, url, apiImpl) {
   const m = APP_PATH.exec(url.pathname);
   if (!m || m[1].startsWith('/v1/devices') || m[1].startsWith('/v1/tokens') || m[1].includes('/members') || m[1].startsWith('/v1/import')) return error(404, 'not_found', 'Not found');
+  const busy = await limitedByAddress(env.API_LIMIT, request); // before the token lookup
+  if (busy) return busy;
   const fail = await prepare(env);
   if (fail) return fail;
   if (!env.COLLAR) return error(503, 'not_set_up', 'The satchel Worker has no COLLAR binding');
@@ -139,7 +123,7 @@ async function handleApp(request, env, ctx, url, apiImpl) {
     const r = b ? await env.COLLAR.verifyDeviceToken(b[1]) : null;
     device = r && r.ok && r.user ? { id: r.user.deviceId, email: r.user.email } : null;
     if (!device) return error(401, 'device_signin', 'This phone is not linked (or was removed). Link it again from Settings on the web.');
-    const slow = await limited(env, `app:${device.id}`);
+    const slow = await limited(env.API_LIMIT, `app:${device.id}`);
     if (slow) return slow;
     user = await loadUser(env, device.email, ctx);
   } catch (err) { return collarDown(err); }

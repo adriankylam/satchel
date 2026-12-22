@@ -7,6 +7,8 @@
   "name": "satchel",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-09",
+  // Pages and pictures are fetched from addresses people give: never from inside Cloudflare.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   // Serve only on the custom domain (added in the dashboard, not here; see the routes
   // gotcha in the app kit README): no *.workers.dev or preview URLs.
   "workers_dev": false,

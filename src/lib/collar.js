@@ -1,4 +1,4 @@
-// Collar client for an app's Worker: copy to src/lib/collar.js. Wraps the COLLAR service
+// Collar client for an app's Worker (kit copy in src/lib/collar.js). Wraps the COLLAR service
 // binding (entrypoint CollarApp, props { app }) with a 60-second in-memory cache, so a busy
 // page costs one Collar lookup a minute per person, not one per request.
 //
